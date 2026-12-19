@@ -1,0 +1,474 @@
+% !LW recipe = НИР SHAPE: Tectonic
+% !TeX root = nir_shape.tex
+\documentclass[aspectratio=169]{beamer}
+% Оформление из nir-12.tex. Сам пример оставлен без изменений.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T2A]{fontenc}
+  \usepackage[utf8]{inputenc}
+\else
+  \usepackage{fontspec}
+  \IfFontExistsTF{Arial}{\setsansfont{Arial}\setmainfont{Arial}}{\setsansfont{DejaVu Sans}\setmainfont{DejaVu Sans}}
+\fi
+\usepackage[main=russian,english]{babel}
+\usepackage{graphicx,booktabs,array,amsmath,amssymb,mathtools}
+\usecolortheme{beaver}
+\usefonttheme[onlymath]{serif}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[page number]
+\setbeamertemplate{blocks}[rounded=true,shadow=true]
+\setbeamersize{text margin left=0.5cm,text margin right=0.5cm}
+\setbeamerfont{author}{size=\normalsize}
+\setbeamerfont{institute}{size=\normalsize}
+\setbeamerfont{date}{size=\normalsize}
+\setbeamertemplate{enumerate item}{\insertenumlabel)}
+\setbeamertemplate{enumerate subitem}{\insertenumlabel)}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.15}
+\newcommand{\R}{\mathbb R}
+\newcommand{\T}{^{\mathsf T}}
+\newcommand{\source}[1]{\par\medskip{\scriptsize\color{gray}#1\par}}
+\newcommand{\fig}[2][]{\includegraphics[keepaspectratio,#1]{figures/#2}}
+\newcommand{\slidetable}[1]{\input{generated/#1.tex}}
+
+% Поля титульного слайда.
+\title[SHAPE]{Восстановление фазового пространства\\набора временных рядов}
+\subtitle{SHAPE: Shared Hankel Autoencoder for Phase-Space Embedding}
+\author{Новокшонова Анна Кирилловна \\ Научный руководитель: д.ф.-м.н. Стрижов В.В.}
+\institute{
+    Кафедра интеллектуальных систем
+}
+\date{Москва --- 2026}
+
+\begin{document}
+\begin{frame}
+  \thispagestyle{empty}
+  \maketitle
+\end{frame}
+
+\begin{frame}{Восстановление фазового пространства}
+  Исследуется проблема восстановления фазового пространства динамической системы по набору реализаций наблюдаемого сигнала.
+
+  \begin{block}{Проблема}
+    Независимое восстановление фазовых пространств не обеспечивает согласованности представлений. Построение совместного спектрального базиса требует единой сетки задержек.
+  \end{block}
+
+  \begin{block}{Требуется}
+    Восстановить \alert{совместное фазовое пространство оптимальной
+    размерности} и построить отображение временных рядов в это пространство,
+    инвариантное к выбору временной сетки.
+  \end{block}
+
+  \begin{block}{Предлагаемый подход}
+    Развить метод анализа сингулярного спектра (SSA) в рамках линейного автоэнкодера, используя идеи обучения операторов для работы с реализациями на разных временных сетках.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Динамическая система и наблюдаемый сигнал}
+      Рассмотрим динамическую систему с фазовым пространством $\mathcal M\subset\mathbb R^{d_s}$ и скрытым состоянием $\mathbf z(t)\in\mathcal M$. Вместо состояния системы мы наблюдаем порождаемый им скалярный сигнал:
+    \[
+        x(t)=h\bigl(\mathbf z(t)\bigr),
+    \]
+    где $h\colon\mathcal M\to\mathbb R$~--- неизвестная функция наблюдения.
+
+  \centering
+  \fig[width=.95\linewidth,height=.51\textheight]{scheme.pdf}\par
+\end{frame}
+
+\begin{frame}{Постановка задачи восстановления фазового пространства}
+  Дан набор реализаций наблюдаемого сигнала:
+  \[
+    \mathcal D=
+    \left\{
+      x^{(i)}:\mathcal T_i\to\mathbb R
+    \right\}_{i=1}^{M},
+    \qquad \mathcal T_i=[0,T_i].
+  \]
+  Каждая реализация задана отсчётами:
+  \[
+    x_j^{(i)}=x^{(i)}(t_j^{(i)}),
+    \qquad j=1,\ldots,N_i.
+  \]
+  Временные сетки могут различаться.
+
+  \begin{block}{Требуется}
+  Построить единое отображение
+  \vspace{-5pt}
+  \[
+    \mathcal E_\theta:
+    x^{(i)}\longmapsto\widehat{\mathbf z}^{(i)},
+  \]
+  сопоставляющее каждой реализации сигнала фазовую
+  траекторию в общем пространстве реконструкции
+  $\mathbb R^d$, и определить его достаточную размерность $d$.
+
+  Отображение должно допускать реконструкцию сигнала
+  и применяться к новым реализациям на различных
+  временных сетках без дообучения.
+\end{block}
+\end{frame}
+
+\begin{frame}{SSA: снижение размерности пространства задержек}
+  Согласно теореме Такенса, при определённых условиях фазовое пространство динамической системы может быть восстановлено методом временных задержек. Но получаемое представление избыточно, что усложняет последующий анализ фазовых траекторий.
+
+  \medskip
+  SSA снижает размерность пространства задержек, проецируя столбцы траекторной матрицы на её ведущие левые сингулярные векторы:
+  \[
+    X_0=U\Sigma V^{\mathsf T},
+    \qquad
+    Z_d=U_d^{\mathsf T}X_0,
+    \qquad
+    \widehat X_d=U_dZ_d.
+  \]
+
+  \begin{block}{Идея SHAPE}
+    \begin{itemize}
+      \item Параметризовать координатное преобразование линейным автоэнкодером, обучаемым совместно на множестве реализаций.
+      \item Перейти от базисных векторов к базисным функциям, устранив зависимость параметров модели от временной сетки.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+\begin{frame}{Две предлагаемые архитектуры}
+  \small
+  Рассмотрим две параметризации линейного автоэнкодера.
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.58\textwidth}
+      \centering
+      \fig[width=\linewidth]{EDED-2.png}\par
+    \end{column}
+    \begin{column}{.4\textwidth}
+      \textbf{EDED.} Каждый блок выполняет низкоранговую
+      реконструкцию с обучаемой остаточной связью:
+      \vspace{-5pt}
+      \[
+        \begin{aligned}
+          C_\ell &= \Phi_\ell^{\mathsf T}QX_{\ell-1}
+            \text{ -- кодирование},\\
+          Y_\ell &= \Phi_\ell C_\ell
+            \text{ -- декодирование},\\
+          X_\ell &= (1-\alpha_\ell)Y_\ell+\alpha_\ell X_{\ell-1}\\
+                &\quad\text{-- остаточная связь}.
+        \end{aligned}
+      \]
+    \end{column}
+  \end{columns}
+
+  \textbf{EEDD.} Последовательное снижение размерности с последующим зеркальным декодированием посредством транспонированных матриц.
+
+  {\centering
+  \fig[width=.73\linewidth]{EEDD.png}\par}
+
+  \small
+  Столбцы $Z\in\mathbb R^{d_{\max}\times K}$ задают точки фазовой траектории, $\Phi_\ell$ и $\Psi$~--- матрицы значений базисных функций в узлах соответствующей сетки, $Q$~--- матрица квадратурных весов.
+\end{frame}
+
+\begin{frame}{Базисные функции и временные сетки}
+  Векторы задержек рассматриваются как дискретизации функций на фиксированном интервале $[0,\tau]$.
+
+  Базисные функции $\varphi_1,\ldots,\varphi_r$ параметризуются обучаемыми значениями в общих опорных узлах $\xi_1,\ldots,\xi_J$.
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.58\textwidth}
+  \centering
+  \fig[width=.95\linewidth,height=.43\textheight]{functional_basis.png}
+    \end{column}
+    \begin{column}{.4\textwidth}
+    Кодирование осуществляется посредством скалярных произведений, вычисляемых на конкретной сетке с помощью квадратуры:
+    \[
+      \langle f,\varphi_a\rangle_{L^2}
+      =\int_0^\tau f(s)\varphi_a(s)\,ds
+      \approx
+      \boldsymbol\varphi_a^{\mathsf T}Q\mathbf f.
+    \]
+    \end{column}
+  \end{columns}
+    
+  \vspace{10pt}
+  Матрицы базиса и квадратурных весов формируются для каждой временной сетки, при этом обучаемые параметры остаются неизменными.
+\end{frame}
+
+
+\begin{frame}{Функции потерь SHAPE}
+  \small
+  Для упорядочивания фазовых координат при обучении учитывается качество реконструкции по различному числу первых координат:
+  \[
+    \mathcal L_{\mathrm{rec}}
+    =\frac{1}{d_{\max}}\sum_{d=1}^{d_{\max}}
+    \frac{\|X_0-\widehat X_d\|_{Q,F}^2}
+         {\|X_0\|_{Q,F}^2+\varepsilon},
+  \]
+  где $\widehat X_d$~--- реконструкция траекторной матрицы по первым $d$ фазовым координатам.
+
+  Для регуляризации базисов используются штрафы за нарушение условия ортонормированности:
+  \[
+    \begin{aligned}
+      \mathcal L_{\mathrm{orth}}^{\mathrm{EDED}}
+      &=
+      \sum_{\ell=1}^{L}
+      \|\Phi_\ell^{\mathsf T}Q\Phi_\ell-I\|_F^2
+      +\|\Psi^{\mathsf T}Q\Psi-I\|_F^2,\quad
+      \mathcal L_{\mathrm{orth}}^{\mathrm{EEDD}}
+      &=
+      \|\Phi_1^{\mathsf T}Q\Phi_1-I\|_F^2
+      +\sum_{\ell=2}^{L}
+      \|E_\ell E_\ell^{\mathsf T}-I\|_F^2.
+    \end{aligned}
+  \]
+
+  \textbf{Итоговые функции потерь:}
+  \[
+    \begin{aligned}
+      \mathcal L_{\mathrm{EEDD}}
+      &=\mathcal L_{\mathrm{rec}}
+      +\lambda_{\mathrm{orth}}
+      \mathcal L_{\mathrm{orth}}^{\mathrm{EEDD}},\\
+      \mathcal L_{\mathrm{EDED}}
+      &=\mathcal L_{\mathrm{rec}}
+      +\lambda_{\mathrm{orth}}
+      \mathcal L_{\mathrm{orth}}^{\mathrm{EDED}}
+      +\lambda_{\mathrm{block}}\mathcal L_{\mathrm{block}}
+      +\lambda_\alpha\mathcal L_\alpha.
+    \end{aligned}
+  \]
+
+  Для EDED дополнительно учитываются ошибки префиксных реконструкций внутри блоков $\mathcal L_{\mathrm{block}}$ и штраф на вклад остаточных связей $\mathcal L_\alpha$.
+\end{frame}
+
+\begin{frame}{Восстановление фазового пространства системы колец}
+    \small
+    Рассмотрим синтетическую систему с наблюдаемым сигналом, вида:
+    \[
+      x^{(i)}(t)=c_i+R_i\cos(2\pi f t+\phi_i)+\varepsilon_i(t),
+      \qquad f=0.5\ \text{Гц},
+    \]
+    где $R_i$, $c_i$ и $\phi_i$ — радиус, уровень и начальная фаза реализации, $\varepsilon_i(t)$ — аддитивный шум.
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \centering
+      \fontsize{9}{11}\selectfont
+      \setlength{\tabcolsep}{2.5pt}
+      \renewcommand{\arraystretch}{1.05}
+      \begin{tabular}{lrrrrr}
+      \toprule
+      Метод & $d^*$ & $\mathrm{NMSE}\cdot10^4$ & $R^2$ & $P_{\rm train}$ \\
+      \midrule
+      \textcolor[HTML]{1F77B4}{EDED} & 3 & 1.18 & 1.000 & 8\,847 \\
+      \textcolor[HTML]{FF7F0E}{EEDD} & 3 & 1.18 & 1.000 & 3\,504 \\
+      \textcolor[HTML]{D62728}{Individual SSA} & 3 & 1.16 & 0.131 & 0\\
+      \textcolor[HTML]{2CA02C}{Pooled SSA} & 3 & 1.17 & 1.000 & 0 \\
+      \textcolor[HTML]{8C564B}{Weighted SSA} & 3 & 1.17 & 1.000 & 0 \\
+      \textcolor[HTML]{9467BD}{MLP-AE} & 3 & 1.44 & 0.979 & 68\,812 \\
+      \textcolor[HTML]{17BECF}{TCN-AE} & 4 & 1.69 & 1.000 & 226\,253 \\
+      \textcolor[HTML]{E377C2}{Koopman-AE} & 3 & 1.35 & 0.995 & 68\,821 \\
+      \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \centering
+      \fig[width=\linewidth]{01_ring_noise/full/series_error_by_dimension_slide.pdf}\par
+    \end{column}
+  \end{columns}
+  \small
+  SHAPE определяет достаточную размерность $d^*=3$ и строит согласованное фазовое представление
+  при сопоставимом с SSA качестве реконструкции, при этом превосходя нейросетевые аналоги по точности при меньшем числе обучаемых параметров.
+\end{frame}
+
+\begin{frame}{Устойчивость к аддитивному шуму}
+  К рассматриваемым сигналам добавим гауссов шум с дисперсией $\sigma_{\mathrm{add}}^2$. Сравним модели, обученные на исходных и зашумлённых данных. NMSE вычисляется относительно рядов до добавления шума.
+
+  {\centering
+  \fig[width=.8\linewidth]{01_ring_noise/full/noise_error_by_variance_slide.pdf}\par}
+
+  \small
+  SHAPE демонстрирует устойчивость к аддитивному шуму, сопоставимую с устойчивостью методов SSA.
+\end{frame}
+
+\begin{frame}{Фазовое пространство системы трёх осцилляторов}
+  Усложним систему до трёх осцилляторов с наблюдаемым сигналом вида:
+\[
+  x^{(i)}(t)=c_i+
+  \sum\nolimits_{j=1}^{3}R_{ij}\cos(2\pi f_jt+\phi_{ij})
+  +\varepsilon_i(t), \quad f=(0.5,\sqrt2,\sqrt3)\ \text{Гц}.
+\]
+\vspace{-10pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \centering
+      \fontsize{9}{11}\selectfont
+      \setlength{\tabcolsep}{2.5pt}
+      \renewcommand{\arraystretch}{1.05}
+      % Таблица редактируется вручную, как на слайде с кольцами.
+      \begin{tabular}{lrrrrr}
+      \toprule
+      Метод & $d^*$ & $\mathrm{NMSE}\cdot10^4$ & $R^2$ & $P_{\rm train}$ \\
+      \midrule
+      \textcolor[HTML]{1F77B4}{EDED} & 7 & 0.58 & 1.000 & 22\,515 \\
+      \textcolor[HTML]{FF7F0E}{EEDD} & 7 & 0.60 & 1.000 & 12\,064 \\
+      \textcolor[HTML]{D62728}{Individual SSA} & 7 & 0.57 & -0.022 & 0 \\
+      \textcolor[HTML]{2CA02C}{Pooled SSA} & 7 & 0.58 & 1.000 & 0 \\
+      \textcolor[HTML]{8C564B}{Weighted SSA} & 7 & 0.58 & 1.000 & 0 \\
+      \textcolor[HTML]{9467BD}{MLP-AE} & 7 & 2.81 & 0.975 & 69\,328 \\
+      \textcolor[HTML]{17BECF}{TCN-AE} & 7 & 2.87 & 0.999 & 226\,640 \\
+      \textcolor[HTML]{E377C2}{Koopman-AE} & 7 & 3.40 & 0.967 & 69\,377 \\
+      \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \centering
+      \fig[width=\linewidth]{03_complex_rings/full/series_error_by_dimension_slide.pdf}\par
+    \end{column}
+  \end{columns}
+  \small
+  SHAPE определяет теоретически достаточную размерность представления $d^*=7$, достигая точности реконструкции, сопоставимой со спектральными методами и превосходящей рассмотренные нелинейные автоэнкодеры.
+\end{frame}
+
+\begin{frame}{Восстановление фазового пространства на данных HARTH}
+  Рассмотрим датасет HARTH, а именно 8-секундные фрагменты сигнала акселерометра, расположенного на спине (50 Гц), для трёх видов активности: running, walking и standing.
+  
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.52\textwidth}
+      \centering
+      \textbf{Качество реконструкции сигнала}
+
+      \vspace{0.3em}
+      \fontsize{8}{10}\selectfont
+      \setlength{\tabcolsep}{2.5pt}
+      \renewcommand{\arraystretch}{1.1}
+      \begin{tabular}{lrrrr}
+        \toprule
+        Метод & $d^*$ & $\mathrm{NMSE}\cdot10^2$ & $P_{\rm train}$ \\
+        \midrule
+        \textcolor[HTML]{1F77B4}{EDED}
+          & 14 & 3.69 & 18\,123 \\
+        \textcolor[HTML]{FF7F0E}{EEDD}
+          & 15 & 3.57 & 9\,424 \\
+        \textcolor[HTML]{D62728}{Individual SSA}
+          & 17 & 0.98 & 0 \\
+        \textcolor[HTML]{2CA02C}{Pooled SSA}
+          & 15 & 3.63 & 0 \\
+        \textcolor[HTML]{8C564B}{Weighted SSA}
+          & 15 & 3.77 & 0 \\
+        \textcolor[HTML]{9467BD}{MLP-AE}
+          & 14 & 3.46 & 57\,381 \\
+        \textcolor[HTML]{17BECF}{TCN-AE}
+          & 17 & 2.68 & 221\,480 \\
+        \textcolor[HTML]{E377C2}{Koopman-AE}
+          & 10 & 3.84 & 56\,965 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+
+    \begin{column}{.46\textwidth}
+      \centering
+      \textbf{Классификация активности}
+
+      \vspace{0.3em}
+      \fontsize{8}{10}\selectfont
+      \setlength{\tabcolsep}{3pt}
+      \renewcommand{\arraystretch}{1.1}
+      \begin{tabular}{lrrr}
+        \toprule
+        Метод & Acc. & Bal. Acc. & Macro-F1 \\
+        \midrule
+        \textcolor[HTML]{1F77B4}{EDED}
+          & 0.974 & 0.976 & 0.974 \\
+        \textcolor[HTML]{FF7F0E}{EEDD}
+          & 0.949 & 0.952 & 0.949 \\
+        \textcolor[HTML]{D62728}{Individual SSA}
+          & 0.949 & 0.952 & 0.949 \\
+        \textcolor[HTML]{2CA02C}{Pooled SSA}
+          & 0.974 & 0.976 & 0.974 \\
+        \textcolor[HTML]{8C564B}{Weighted SSA}
+          & 0.974 & 0.976 & 0.974 \\
+        \textcolor[HTML]{9467BD}{MLP-AE}
+          & 0.974 & 0.976 & 0.974 \\
+        \textcolor[HTML]{17BECF}{TCN-AE}
+          & 0.974 & 0.976 & 0.974 \\
+        \textcolor[HTML]{E377C2}{Koopman-AE}
+          & 1.000 & 1.000 & 1.000 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+  \vspace{0.5em}
+  \small
+  SHAPE показывает сопоставимое качество реконструкции при меньшем числе обучаемых параметров по сравнению с другими нейросетевыми методами. Высокое качество классификации свидетельствует об информативности полученных фазовых траекторий.
+\end{frame}
+
+\begin{frame}{Перенос на новые временные сетки и данные}
+  \small
+  Для ранее рассмотренных систем исследуем устойчивость фазовых представлений к изменению временной сетки. Для сравнения используем методы Pooled SSA с передискретизацией (R-SSA) и Functional Pooled SSA (F-SSA).
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.5\textwidth}
+      \centering
+      \textbf{Система трёх осцилляторов}
+
+      \fig[width=\linewidth]
+      {02_ring_grids/full/complex_grid_transfer_v1/coordinate_consistency_nrmse_slide.pdf}
+
+      \scriptsize
+      Одни и те же сигналы дискретизируются на регулярных и нерегулярных сетках. Оценивается отклонение фазовых координат от полученных на сетке 50 Гц.
+    \end{column}
+
+    \begin{column}{.5\textwidth}
+      \centering
+      \textbf{Перенос на реальных данных}
+
+      \vspace{0.5em}
+      \fontsize{8}{10}\selectfont
+      \setlength{\tabcolsep}{2.5pt}
+      \renewcommand{\arraystretch}{1.1}
+      \begin{tabular}{lrrrrr}
+        \toprule
+        & \multicolumn{4}{c}{$\mathrm{NMSE}_x\cdot10^2$}
+        & $\mathrm{NMSE}_Z\cdot10^3$ \\
+        \cmidrule(lr){2-5}\cmidrule(lr){6-6}
+        Метод & 50 Гц & 20 Гц & Бедро & HAR70+ & $50\to20$ Гц \\
+        \midrule
+        \textcolor[HTML]{1F77B4}{EDED}
+          & 23.12 & 15.69 & 31.21 & 16.97 & 2.143 \\
+        \textcolor[HTML]{FF7F0E}{EEDD}
+          & \textbf{19.78} & \textbf{11.55} & \textbf{29.07}
+          & \textbf{15.46} & \textbf{0.627} \\
+        \textcolor[HTML]{2CA02C}{R-SSA}
+          & 22.60 & 15.87 & 31.62 & 18.02 & 5.088 \\
+        \textcolor[HTML]{9467BD}{F-SSA}
+          & 22.55 & 15.36 & 31.73 & 18.05 & 1.677 \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{0.5em}
+      \scriptsize
+      Обучение на HARTH (спина, 50 Гц).
+      Тестирование при снижении частоты до 20 Гц, изменении положения датчика и переносе на HAR70+.
+    \end{column}
+  \end{columns}
+
+  \vspace{0.5em}
+  \small
+  Обе архитектуры SHAPE допускают перенос на новые сетки без дообучения, однако EEDD лучше сохраняет согласованность координат и превосходит спектральные аналоги по качеству реконструкции на реальных данных.
+\end{frame}
+
+\begin{frame}{Выносится на защиту}
+  \begin{enumerate}
+    \item Предложен метод SHAPE построения общих фазовых представлений набора временных рядов,развивающий идеи SSA в рамках функционального автоэнкодерного подхода.
+
+    \item Экспериментально показано, что предложенный метод:
+    \begin{itemize}
+      \item формирует согласованное фазовое представление
+      при сопоставимом со спектральными методами
+      качестве реконструкции;
+
+      \item демонстрирует сопоставимую с SSA устойчивость
+      к аддитивному шуму;
+
+      \item позволяет определять достаточную размерность
+      фазового представления;
+
+      \item позволяет обрабатывать сигналы на различных временных сетках без дообучения и предварительной передискретизации.
+    \end{itemize}
+  \end{enumerate}
+\end{frame}
+\end{document}
